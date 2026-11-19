@@ -14,11 +14,11 @@ import type { Writable } from "node:stream";
 import { HistoryChangeRecord } from "../logic/HistoryChangeRecord";
 import { BLOCK_NAME_META } from "~ims-app-base/logic/constants";
 import type { AssetHistoryDTO } from "~ims-app-base/logic/types/AssetHistory";
-import type { AssetQueryWhere, AssetsShortResult, AssetShort, AssetsFullResult, AssetsGraphItem, AssetsGraph, AssetBlockParamsDTO, AssetSetDTO, AssetCreateDTO, AssetsChangeResult, AssetChangeDTO, AssetChangeBatchOpDTO, AssetsBatchChangeResultDTO, AssetWhereParams, AssetDeleteResultDTO, CreateRefDTO, AssetReferencesResult, AssetDeleteRefResultDTO, AssetMoveParams, AssetMoveResult, AssetMoveResultItem } from "~ims-app-base/logic/types/AssetsType";
+import type { AssetQueryWhere, AssetsShortResult, AssetShort, AssetsFullResult, AssetsGraphItem, AssetsGraph, AssetBlockParamsDTO, AssetSetDTO, AssetCreateDTO, AssetsChangeResult, AssetsFindResult, AssetFindMatch, AssetChangeDTO, AssetChangeBatchOpDTO, AssetsBatchChangeResultDTO, AssetWhereParams, AssetDeleteResultDTO, CreateRefDTO, AssetReferencesResult, AssetDeleteRefResultDTO, AssetMoveParams, AssetMoveResult, AssetMoveResultItem } from "~ims-app-base/logic/types/AssetsType";
 import type { AssetBlockEntity } from "~ims-app-base/logic/types/BlocksType";
 import type { IProjectDatabaseAsset } from "~ims-app-base/logic/types/IProjectDatabase";
 import type { ApiRequestList, ApiResultListWithTotal, ApiResultListWithMore } from "~ims-app-base/logic/types/ProjectTypes";
-import { type AssetPropsPlainObjectValue, type AssetPropsPlainObject, type AssetPropValue, assignPlainValueToAssetProps, convertAssetPropsToPlainObject, castAssetPropValueToString, getAssetPropType, type AssetProps, extractAssetLinksFromProps, parseAssetNewBlockRef, type AssetBlockIdWithName, replaceAssetProps, diffAssetPropObjects } from "~ims-app-base/logic/types/Props";
+import { type AssetPropsPlainObjectValue, type AssetPropsPlainObject, type AssetPropValue, assignPlainValueToAssetProps, convertAssetPropsToPlainObject, castAssetPropValueToString, getAssetPropType, type AssetProps, extractAssetLinksFromProps, parseAssetNewBlockRef, type AssetBlockIdWithName, replaceAssetProps, diffAssetPropObjects, findAssetPropsMatches } from "~ims-app-base/logic/types/Props";
 import type { AssetPropsSelectionOrder, AssetPropsSelection, AssetPropsSelectionField } from "~ims-app-base/logic/types/PropsSelection";
 import { AssetRights } from "~ims-app-base/logic/types/Rights";
 import { assert } from "~ims-app-base/logic/utils/typeUtils";
@@ -1122,6 +1122,70 @@ export class AssetService implements IProjectDatabaseAsset {
             total: change.total,
             changeId: change.changeId,
             touchedWIds: change.touchedWIds,
+        };
+    }
+
+    async assetsFind(params: {
+        where?: AssetWhereParams;
+        find: AssetProps;
+        count?: number;
+        offset?: number;
+        order?: AssetPropsSelectionOrder[];
+        options?: { wholeProp?: boolean; ignoreCase?: boolean };
+    }, options?: { pid?: string }): Promise<AssetsFindResult> {
+        const wholeProp = !!params.options?.wholeProp;
+        const ignoreCase = !!params.options?.ignoreCase;
+        // Mirrors server caps (ASGET_MAX_COUNT / ASSET_BASE_ORDERING)
+        const count = !params.count || params.count > 1000 ? 1000 : params.count;
+        const offset = params.offset ?? 0;
+        const order = !params.order || params.order.length === 0
+            ? ASSET_BASE_ORDERING
+            : params.order;
+
+        // No SQL pre-filter here: verify candidates in TS order until
+        // offset + count + 1 verified assets (or candidates) are collected.
+        const candidates = await this.searchAssets(params.where ?? {});
+        const sorted = await this._sortAssets(candidates, order);
+
+        const verified: { asset: ProjectFileDbAsset, matches: AssetFindMatch[] }[] = [];
+        for (const asset_basic of sorted) {
+            if (verified.length >= offset + count + 1) break;
+            const asset_full = await this.computeFullAsset(asset_basic, null);
+            const matches: AssetFindMatch[] = [];
+            for (const block of asset_full.blocks) {
+                for (const m of findAssetPropsMatches(block.computed ?? {}, params.find, { wholeProp, ignoreCase })) {
+                    matches.push({
+                        assetId: asset_full.id,
+                        blockId: block.id,
+                        blockName: block.name ?? null,
+                        prop: m.prop,
+                        value: m.value,
+                    });
+                }
+            }
+            if (matches.length > 0) {
+                verified.push({ asset: asset_full, matches });
+            }
+        }
+
+        const page = verified.slice(offset, offset + count);
+        const ids = page.map((v) => v.asset.id);
+        const matches: AssetFindMatch[] = page.flatMap((v) => v.matches);
+        const more = verified.length > offset + count;
+
+        const assetShorts: { [id: string]: AssetShort } = {};
+        if (ids.length > 0) {
+            const shorts = await this.assetsGetShort({ where: { id: ids } });
+            for (const asset_short of shorts.list) {
+                assetShorts[asset_short.id] = asset_short;
+            }
+        }
+
+        return {
+            ids,
+            matches,
+            more,
+            objects: { assetShorts },
         };
     }
 

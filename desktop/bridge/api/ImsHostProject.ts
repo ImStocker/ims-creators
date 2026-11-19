@@ -6,6 +6,7 @@ import type {
   AssetsGraph,
   AssetCreateDTO,
   AssetsChangeResult,
+  AssetsFindResult,
   AssetWhereParams,
   AssetSetDTO,
   AssetDeleteResultDTO,
@@ -27,7 +28,7 @@ import type {
   AssetProps,
   AssetPropsPlainObject,
 } from '~ims-app-base/logic/types/Props';
-import type { AssetPropsSelection } from '~ims-app-base/logic/types/PropsSelection';
+import type { AssetPropsSelection, AssetPropsSelectionOrder } from '~ims-app-base/logic/types/PropsSelection';
 import type {
   WorkspaceQueryDTOWhere,
   Workspace,
@@ -372,6 +373,22 @@ export class ImsHostProject extends ImsHostBase {
   ): Promise<AssetsChangeResult> {
     const project_db = requestProjectDb(projectPath, this._window);
     return project_db.asset.assetsChangeReplace(params, options);
+  }
+
+  async assetsFind(
+    projectPath: string,
+    params: {
+      where?: AssetWhereParams;
+      find: AssetProps;
+      count?: number;
+      offset?: number;
+      order?: AssetPropsSelectionOrder[];
+      options?: { wholeProp?: boolean; ignoreCase?: boolean };
+    },
+    options?: { pid?: string },
+  ): Promise<AssetsFindResult> {
+    const project_db = requestProjectDb(projectPath, this._window);
+    return project_db.asset.assetsFind(params, options);
   }
 
   async assetsDelete(

@@ -11,6 +11,8 @@ import type {
   AssetReferencesResult,
   AssetChangeDTO,
   AssetsChangeResult,
+  AssetsFindResult,
+  AssetChangeBatchOpDTO,
   AssetMoveParams,
   AssetMoveResult,
   AssetsBatchChangeResultDTO,
@@ -31,7 +33,7 @@ import type {
   AssetProps,
   AssetPropsPlainObject,
 } from '~ims-app-base/logic/types/Props';
-import type { AssetPropsSelection } from '~ims-app-base/logic/types/PropsSelection';
+import type { AssetPropsSelection, AssetPropsSelectionOrder } from '~ims-app-base/logic/types/PropsSelection';
 import type {
   WorkspaceQueryDTOWhere,
   Workspace,
@@ -153,6 +155,22 @@ export class ProjectDatabaseViaDesktopApi implements IProjectDatabase {
     const info = this._projectManager.getProjectInfo();
     assert(info?.localPath, 'Project is not selected');
     return window.imshost.project.assetsChangeReplace(info.localPath, params, options);
+  }
+
+  assetsFind(
+    params: {
+      where?: AssetWhereParams;
+      find: AssetProps;
+      count?: number;
+      offset?: number;
+      order?: AssetPropsSelectionOrder[];
+      options?: { wholeProp?: boolean; ignoreCase?: boolean };
+    },
+    options?: { pid?: string },
+  ): Promise<AssetsFindResult> {
+    const info = this._projectManager.getProjectInfo();
+    assert(info?.localPath, 'Project is not selected');
+    return window.imshost.project.assetsFind(info.localPath, params, options);
   }
 
   assetsMove(params: AssetMoveParams): Promise<AssetMoveResult> {
