@@ -122,6 +122,7 @@ export class ProjectFileDb {
   private _info: ProjectFileDbInfo | null = null;
   private _initing: Promise<void> | null = null;
   private _initQueue: Promise<void> = Promise.resolve();
+  private _writeQueue: Promise<void> = Promise.resolve();
   private _dataSource: DataSource | null = null;
   private _destroying: Promise<void> | null = null;
 
@@ -253,6 +254,26 @@ export class ProjectFileDb {
     const result = this._initQueue.then(run, run);
     this._initQueue = result.then(() => {}, () => {});
     return result;
+  }
+
+  /**
+   * Serializes a read-modify-write section against every other writer of the
+   * same project (renderer asset saves, watcher reloads, sync pulls, workspace
+   * edits). All of them build the new entity state from an async read and only
+   * apply it at `ProjectFileDbTransaction.commit()` — without mutual exclusion
+   * two concurrent writers both read the pre-change entity and the later
+   * commit silently overwrites the earlier one's changes (e.g. a block added
+   * by one save disappears when the other save commits its stale snapshot).
+   *
+   * Must not be acquired re-entrantly: every entry point wraps its whole
+   * public method, and no wrapped method calls another wrapped one.
+   */
+  runExclusiveWrite<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this._writeQueue.then(() => fn());
+    // Keep the queue alive after a failure — the error still propagates to
+    // this call's caller via `run`.
+    this._writeQueue = run.then(() => {}, () => {});
+    return run;
   }
 
 

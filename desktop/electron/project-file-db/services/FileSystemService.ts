@@ -1248,6 +1248,10 @@ export class FileSystemService{
         }
         this._fsPendingFSInWork = true;
         try {
+            // Same write lock as renderer saves: the file reads below build the
+            // new entity state, so an interleaved assetsChangeBatch commit would
+            // be clobbered by this handler's stale snapshot (or vice versa).
+            await this.db.runExclusiveWrite(async () => {
             const events = this._fsPendingFSEvents;
             this._fsPendingFSEvents = []
 
@@ -1342,6 +1346,7 @@ export class FileSystemService{
             await tx.commit({
                 fsProcessed: true
             })
+            });
         }
         catch (err: any){
             log.error('FileSystemService: handling fs events', err.message, err.stack)

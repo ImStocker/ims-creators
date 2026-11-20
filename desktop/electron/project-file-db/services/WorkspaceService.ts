@@ -168,6 +168,9 @@ export class WorkspaceService implements IProjectDatabaseWorkspace{
         }
     }
     async workspacesCreate(params: WorkspaceServiceChangeWorkspaceRequest): Promise<Workspace> {
+        return this.db.runExclusiveWrite(() => this._workspacesCreateImpl(params));
+    }
+    private async _workspacesCreateImpl(params: WorkspaceServiceChangeWorkspaceRequest): Promise<Workspace> {
         const workspace_id = params.id ?? uuidv4();
         const workspace_props = params.props ? convertAssetPropsToPlainObject(params.props) : {}
 
@@ -194,6 +197,9 @@ export class WorkspaceService implements IProjectDatabaseWorkspace{
         };
     }
     async workspacesChange(workspace_id: string, params: ChangeWorkspaceRequest): Promise<Workspace> {
+        return this.db.runExclusiveWrite(() => this._workspacesChangeImpl(workspace_id, params));
+    }
+    private async _workspacesChangeImpl(workspace_id: string, params: ChangeWorkspaceRequest): Promise<Workspace> {
         const workspace = this.workspaces.byId.get(workspace_id);
         if(!workspace) {
             throw new Error("Workspace doesn't exist");
@@ -247,6 +253,9 @@ export class WorkspaceService implements IProjectDatabaseWorkspace{
     }
 
     async workspacesDelete(workspace_id: string): Promise<void> {
+        return this.db.runExclusiveWrite(() => this._workspacesDeleteImpl(workspace_id));
+    }
+    private async _workspacesDeleteImpl(workspace_id: string): Promise<void> {
         const workspace = this.workspaces.byId.get(workspace_id);
         if (!workspace){
             console.warn('Workspace not found');
@@ -258,6 +267,9 @@ export class WorkspaceService implements IProjectDatabaseWorkspace{
     }
     
     async workspacesMove(params: WorkspaceMoveParams): Promise<WorkspaceMoveResult> {
+        return this.db.runExclusiveWrite(() => this._workspacesMoveImpl(params));
+    }
+    private async _workspacesMoveImpl(params: WorkspaceMoveParams): Promise<WorkspaceMoveResult> {
         const avail_workspaces = await this._workspacesGetDb({
             where: {
                 ids: params.ids,

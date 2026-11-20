@@ -1204,6 +1204,15 @@ export class AssetService implements IProjectDatabaseAsset {
     }
 
     async assetsChangeBatch(params: { ops: AssetServiceAssetChangeBatchOpDTO[]; }, options?: { pid?: string; }): Promise<AssetsBatchChangeResultDTO> {
+        // Every asset write funnels through here, and the read-modify-write
+        // inside (_assetsChangeImpl reads the asset, commit() writes it back)
+        // spans multiple awaits — serialize it against concurrent saves,
+        // watcher reloads and sync so a later commit can't overwrite an
+        // earlier save's state with a stale snapshot.
+        return this.db.runExclusiveWrite(() => this._assetsChangeBatchImpl(params, options));
+    }
+
+    private async _assetsChangeBatchImpl(params: { ops: AssetServiceAssetChangeBatchOpDTO[]; }, options?: { pid?: string; }): Promise<AssetsBatchChangeResultDTO> {
         const changeRecord = new HistoryChangeRecord();
         const createdIds = new Set<string>()
         const updatedIds = new Set<string>()

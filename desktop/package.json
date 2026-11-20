@@ -1,7 +1,7 @@
 {
   "name": "ims-creators-desktop",
   "productName": "ImscDesktop",
-  "version": "0.9.8",
+  "version": "0.9.9-pre",
   "private": true,
   "type": "module",
   "author": "ImStocker <support@cr5.space>",
