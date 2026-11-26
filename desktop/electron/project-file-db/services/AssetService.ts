@@ -23,6 +23,7 @@ import type { AssetPropsSelectionOrder, AssetPropsSelection, AssetPropsSelection
 import { AssetRights } from "~ims-app-base/logic/types/Rights";
 import { assert } from "~ims-app-base/logic/utils/typeUtils";
 import { ASSET_BASE_ORDERING, ASSET_SAVE_FORMAT_SETTING_KEY, ASSET_SAVE_FORMAT_DEFAULT, type AssetSaveFormat } from "../project-db-constants";
+import log from 'electron-log/main';
 
 import { ProjectFileDbTransaction } from "../logic/ProjectFileDbTransaction";
 import {
@@ -1030,6 +1031,11 @@ export class AssetService implements IProjectDatabaseAsset {
     }> {
         const assets_from_db = await this.searchAssets(params.where);
         const changing_assets_ids = assets_from_db.map(asset => asset.id);
+        if (assets_from_db.length === 0 && !params.set.delete && !params.set.restore) {
+            // An update that matches nothing usually means a stale where/asset
+            // id — the change is silently dropped. Surface it for diagnosis.
+            log.warn(`assetsChange matched no assets (update dropped) — where=${JSON.stringify(params.where)} setKeys=[${Object.keys(params.set).join(', ')}]`);
+        }
         if (assets_from_db.length > 0) {
             const changing_assets = [...assets_from_db];
             for (let changing_asset of changing_assets) {

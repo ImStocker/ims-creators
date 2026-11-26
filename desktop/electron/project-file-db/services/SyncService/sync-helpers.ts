@@ -26,6 +26,16 @@ export type SyncEntityOptions<TLocal, TServer, CLocal extends Record<string, any
     localPut: (id: string, change: CLocal, create: boolean) => Promise<void>,
     localDelete: (id: string) => Promise<void>,
     localGetChanges: (source: TLocal, target: TLocal | null) => CLocal
+    /**
+     * Optional entity-specific guard over the pull diff computed by
+     * localGetChanges, invoked after a successful push and before localPut
+     * applies the diff. Receives the local state as it was sent to the server,
+     * the server state from before the push, and the mutable pull diff.
+     * Assets use it to strip {delete: true} for blocks whose create was pushed
+     * this cycle but is missing from the server response — an unconfirmed echo
+     * must not delete freshly saved blocks. Entities without such rules omit it.
+     */
+    localGetChangesGuard?: (pushed_local: TServer | null, old_server: TServer | null, pull_changes: CLocal) => void;
     localToServer: (state: TLocal) => Promise<TServer>
 }
 
@@ -35,6 +45,9 @@ export async function syncEntity<TLocal, TServer, CLocal extends Record<string, 
 ): Promise<SyncConflict | null>{
     let conflict: SyncConflict | null = null;
     let conflict_message: string | null = null;
+    // Set when this cycle pushed local state to the server — gates the
+    // entity-specific pull guard (options.localGetChangesGuard).
+    let pushed_to_server = false;
     let old_server_state: TServer | null = entity.server_state ? JSON.parse(entity.server_state) : null;
     let new_server_state: TServer | null;
     let local_state: TLocal | null | undefined = undefined
@@ -72,6 +85,7 @@ export async function syncEntity<TLocal, TServer, CLocal extends Record<string, 
                         conflict = SyncConflict.NO_ACCESS
                         return conflict;
                     }
+                    pushed_to_server = true;
                 }
                 else {
                     new_server_state = !entity.server_state ? old_server_state : await options.serverLoad(entity.id);
@@ -101,6 +115,7 @@ export async function syncEntity<TLocal, TServer, CLocal extends Record<string, 
                         conflict = SyncConflict.NO_ACCESS
                         return conflict;
                     }
+                    pushed_to_server = true;
                 }
                 catch(err: any){
                     if (err instanceof ApiError && err.code === ApiErrorCodes.ENTITY_ALREADY_EXISTS){
@@ -118,6 +133,12 @@ export async function syncEntity<TLocal, TServer, CLocal extends Record<string, 
         if (new_server_state){
             const new_server_state_as_local = await options.serverToLocal(new_server_state)
             const local_changes_from_server = options.localGetChanges(new_server_state_as_local, local_state)
+            // After a push the server response must confirm what we sent —
+            // let the entity decide what to do when it does not (see
+            // SyncEntityOptions.localGetChangesGuard).
+            if (pushed_to_server && options.localGetChangesGuard) {
+                options.localGetChangesGuard(local_state_as_server, old_server_state, local_changes_from_server)
+            }
             if(Object.keys(local_changes_from_server).length > 0) {     
                 await options.localPut(entity.id, local_changes_from_server, !local_state)         
             }
