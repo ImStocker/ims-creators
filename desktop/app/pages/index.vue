@@ -11,8 +11,11 @@ definePageMeta({
     const args = await window.imshost.window.getArgs();
 
     if (args.localPath) {
-      window.imshost.storage.setItem<string>('last-project', args.localPath);
-
+      // `last-project` is deliberately NOT written here: this route runs
+      // before the project is opened, so for a folder that is not a project
+      // yet ("Open Folder as Project") there is no `.imsc/index.json` to
+      // verify, and a stale path must never be remembered. It is written by
+      // appLoadData once the project has actually opened.
       return {
         name: 'project-main',
         params: {

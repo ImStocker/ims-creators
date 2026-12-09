@@ -53,6 +53,27 @@ export async function closeAllProjectDb() {
 }
 
 /**
+ * How many windows other than `exceptWindow` still hold this project. A
+ * rename/move that proceeds with a non-zero count would move the folder out
+ * from under a live ProjectFileDb: its `localPath` and watcher point at a
+ * path that no longer exists, and the next open of that path resurrects an
+ * empty project next to the real one.
+ */
+export function countProjectDbHolders(
+  projectPath: string,
+  exceptWindow?: BrowserWindow | null,
+): number {
+  const requested = projectDbMap.get(path.normalize(projectPath));
+  if (!requested) return 0;
+  let count = 0;
+  for (const win of requested.for) {
+    if (exceptWindow && win === exceptWindow) continue;
+    count++;
+  }
+  return count;
+}
+
+/**
  * Drop `win` from every project it holds and destroy the projects whose last
  * window just closed. Called from the window `closed` handler — without it a
  * dead BrowserWindow stays in the `for` set forever, `closeProjectDb` never

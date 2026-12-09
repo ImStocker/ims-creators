@@ -14,6 +14,10 @@ export default defineConfig({
     alias: [
       { find: /^electron$/, replacement: resolvePath(`${MOCKS_DIR}electron.ts`) },
       {
+        find: /^electron-context-menu$/,
+        replacement: resolvePath(`${MOCKS_DIR}electron-context-menu.ts`),
+      },
+      {
         find: /^electron-log\/main$/,
         replacement: resolvePath(`${MOCKS_DIR}electron-log-main.ts`),
       },

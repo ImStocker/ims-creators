@@ -79,6 +79,12 @@ export default class DesktopCreatorManager extends AppSubManagerBase{
             assert(norm_local_path);
             local_project_info = await this.appManager.get(DesktopProjectManager).initializeLocalProject(norm_local_path);
             this.addToProjectListIfNotAdded(local_project_info);
+            // The project really opened — remember it for the next launch.
+            // Written here, after init, instead of the index route: that route
+            // runs before the project exists on disk, so it could neither
+            // verify a stale path nor see a folder adopted by "Open Folder as
+            // Project". A path whose init fails never gets remembered.
+            await window.imshost.storage.setItem('last-project', local_project_info.localPath);
         }   
 
         if (local_project_info){
@@ -246,6 +252,7 @@ export default class DesktopCreatorManager extends AppSubManagerBase{
         this.addToProjectListIfNotAdded(res);
 
         await this._recentProjectsStore.awaitSave();
+        await this._followLastProjectPath(local_path, res.localPath);
     }
 
     async moveProjectInList(
@@ -269,6 +276,26 @@ export default class DesktopCreatorManager extends AppSubManagerBase{
         this.addToProjectListIfNotAdded(res);
 
         await this._recentProjectsStore.awaitSave();
+        await this._followLastProjectPath(local_path, res.localPath);
+    }
+
+    /**
+     * `last-project` is what the next launch opens. When a rename/move from
+     * the start screen moves the project the current `last-project` points
+     * at, follow it — otherwise the next start re-opens the folder that just
+     * moved away (and, before the open guard, silently recreated it as an
+     * empty project).
+     */
+    private async _followLastProjectPath(
+        oldPath: string,
+        newPath: string,
+    ): Promise<void> {
+        const last = await window.imshost.storage.getItem<string>(
+            'last-project',
+        );
+        if (last && normalizeLocalPath(last) === normalizeLocalPath(oldPath)) {
+            await window.imshost.storage.setItem('last-project', newPath);
+        }
     }
 
     removeFromProjectList(path: string){

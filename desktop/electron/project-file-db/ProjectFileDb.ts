@@ -1,10 +1,11 @@
-import { FileSystemService } from "./services/FileSystemService";
+import { FileSystemService, WORKSPACE_META_FILENAME } from "./services/FileSystemService";
 import { AssetService } from "./services/AssetService";
 import { WorkspaceService } from "./services/WorkspaceService";
 import { ProjectService } from "./services/ProjectService";
 import { assert } from "~ims-app-base/logic/utils/typeUtils";
 import fs from 'node:fs';
 import path from 'node:path';
+import log from 'electron-log/main';
 import { ApiService } from "./services/ApiService";
 import { getMainTokenStorage } from "../main-token-storage";
 import { PROJECT_META_INDEX } from "./project-db-constants";
@@ -104,6 +105,51 @@ export type ProjectFileDbInitParams = {
   recreate?: true
 }
 
+async function pathExists(target: string): Promise<boolean> {
+  try {
+    await fs.promises.access(target);
+    return true;
+  }
+  catch {
+    return false;
+  }
+}
+
+/**
+ * True when the folder holds anything the loader would turn into project
+ * data (a `.json`/`.md` outside the dot-folders, or a workspace folder with
+ * its `.imw` meta). Used to tell an old project that simply predates
+ * `.imsc/index.json` — which is adopted in place — apart from a folder the
+ * user picked with "Open Folder as Project" to start a new project in, so
+ * the open is spelled out in main.log either way.
+ */
+async function folderHasProjectContent(localPath: string): Promise<boolean> {
+  const walk = async (dir: string): Promise<boolean> => {
+    let items: fs.Dirent[];
+    try {
+      items = await fs.promises.readdir(dir, { withFileTypes: true });
+    }
+    catch {
+      return false;
+    }
+    for (const item of items) {
+      if (item.name.startsWith('.')) continue; // service folders (.imsc, …)
+      const full = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        // A folder that carries a workspace meta is project data even when it
+        // holds no asset files of its own.
+        if (fs.existsSync(path.join(full, WORKSPACE_META_FILENAME))) return true;
+        if (await walk(full)) return true;
+      }
+      else if (item.name.endsWith('.json') || item.name.endsWith('.md')) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return walk(localPath);
+}
+
 const RootGddFolder: ProjectFileDbWorkspace = {
   "id": LOCAL_ROOT_WORKSPACE_ID,
   "index": null,
@@ -150,6 +196,39 @@ export class ProjectFileDb {
   }
 
   private async _initImpl(initParams?: ProjectFileDbInitParams) {
+    // Everything that decides whether this path may become a project is read
+    // BEFORE prepareProjectMeta(): that call creates `.imsc/` and, with it,
+    // the folder itself — afterwards "the folder exists" says nothing about
+    // whether this path was ever a project.
+    const root_existed = await pathExists(this.localPath);
+    const index_existed = await pathExists(path.join(this.localPath, PROJECT_META_INDEX));
+    if (!index_existed && !initParams) {
+      // A plain open (no initParams — recent list, `last-project`, a window
+      // that outlived a rename/move) must never conjure a project out of thin
+      // air: writing `.imsc` at a path the rename just moved away is how a
+      // folder full of data ends up "empty" in the app while every JSON on
+      // disk still holds its ids and values. Every create/adopt flow (create
+      // project, "open folder as project", cloud bind/unlink, template
+      // import) either passes initParams or points at a folder that exists.
+      if (!root_existed) {
+        const message =
+          `No project found at "${this.localPath}": the folder does not exist ` +
+          `and there is no .imsc/index.json. Refusing to create an empty project here.`;
+        log.error(`project open refused: ${message}`);
+        throw new Error(message);
+      }
+      // An existing folder: either an old project that predates
+      // `.imsc/index.json` (adopt its data in place) or a folder the user
+      // just picked with "Open Folder as Project" (start an empty project in
+      // it) — both are deliberate opens, not a resurrected path.
+      const has_content = await folderHasProjectContent(this.localPath);
+      log.info(
+        has_content
+          ? `project open: adopting existing folder "${this.localPath}" (no .imsc/index.json yet)`
+          : `project open: creating a new project in the existing folder "${this.localPath}"`,
+      );
+    }
+
     // Creates `.imsc/` + `.imsc/.imsc-local/`, migrates a pre-split layout and
     // keeps the local folder out of version control. Must run before anything
     // reads index.json or opens the database.
@@ -195,9 +274,14 @@ export class ProjectFileDb {
     this.api.init(getMainTokenStorage())
     if (this._info.id) {
       this.api.setCurrentProjectId(this._info.id);
-      this.RootGddFolder.projectId = this._info.id;
     }
     this.RootGddFolder.localName = '';
+    // Assigned unconditionally: RootGddFolder.projectId is what
+    // `loadProjectInfo()`'s `isSystem: false` filter compares against
+    // (`workspace.projectId === db.info.id`), and a stale value left over
+    // from a previous binding hides the whole project tree — see
+    // test/project-open-safety.spec.ts.
+    this.RootGddFolder.projectId = this._info.id;
     // Bound projects run on the server root id persisted in index.json;
     // local-only ones always fall back to the placeholder — never inherit a
     // previously bound instance's server id (unlink re-init must reset it).
@@ -214,6 +298,15 @@ export class ProjectFileDb {
 
     await this.fileSystem.init()
     await this.fileSystem.registerIdClaims();
+
+    // One line per open that makes "the JSON has the data, the app shows
+    // none" diagnosable from main.log alone: which folder was read, which
+    // binding it resolved to and how much actually loaded.
+    log.info(
+      `project opened: "${this.localPath}" id=${this._info.id || 'local'} ` +
+      `rootWorkspaceId=${this._info.rootWorkspaceId ?? 'none'} ` +
+      `assets=${this.asset.assets.byId.size} workspaces=${this.workspace.workspaces.byId.size}`,
+    );
 
     await this.sync.init();
     this.settings.init();

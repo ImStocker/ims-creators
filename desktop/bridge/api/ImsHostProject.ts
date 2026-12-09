@@ -39,6 +39,7 @@ import type {
 import type { AiSession, AiTurn } from '~ims-app-base/logic/ai-core/AiTypes';
 import {
   closeProjectDb,
+  countProjectDbHolders,
   requestProjectDb,
 } from '../../electron/project-file-db/project-registry';
 import { ImsHostBase } from './ImsHostBase';
@@ -199,15 +200,36 @@ export class ImsHostProject extends ImsHostBase {
     return isProjectOpenedInWindow(projectPath, this._window);
   }
 
+  /**
+   * Refuse to relocate a folder another window still has open. Releasing our
+   * own hold is not enough: `closeProjectDb` keeps the ProjectFileDb alive for
+   * the remaining windows, and moving the folder would leave them pointing at
+   * a path that no longer exists (dead watcher, failed writes, and an empty
+   * project resurrected on their next open).
+   */
+  private _assertNotHeldByOtherWindows(projectPath: string): void {
+    const others = countProjectDbHolders(projectPath, this._window);
+    if (others > 0) {
+      const message =
+        `The project at "${projectPath}" is open in another window ` +
+        `(${others} window${others > 1 ? 's' : ''} still holding it). ` +
+        `Close it there before renaming or moving the project folder.`;
+      log.warn(`rename/move refused: ${message}`);
+      throw new Error(message);
+    }
+  }
+
   private async _relocateProjectFolder(
     oldPathNorm: string,
     targetPathNorm: string,
   ): Promise<void> {
+    this._assertNotHeldByOtherWindows(oldPathNorm);
     await closeMcpSessionsForProject(oldPathNorm);
     await closeProjectDb(oldPathNorm, this._window);
     await migrateProjectStorage(oldPathNorm, targetPathNorm);
     // Mirror project creation: make sure the parent directory exists
     await fs.promises.mkdir(path.dirname(targetPathNorm), { recursive: true });
+    log.info(`project relocate: "${oldPathNorm}" -> "${targetPathNorm}"`);
     await renameProjectFolderWithFallback(oldPathNorm, targetPathNorm);
   }
 
@@ -217,12 +239,20 @@ export class ImsHostProject extends ImsHostBase {
     renameFolder: boolean,
   ): Promise<LocalProjectInitInfo> {
     const norm_path = path.normalize(projectPath);
+    // Checked before anything is written: a refused rename must leave the
+    // project exactly as it was (index.json is rewritten by renameTitle below).
+    if (renameFolder) {
+      this._assertNotHeldByOtherWindows(norm_path);
+    }
     const project_db = requestProjectDb(norm_path, this._window);
     await project_db.init();
 
     const id = project_db.info.id || null;
     // Read before _relocateProjectFolder(): it destroys this ProjectFileDb.
     const root_workspace_id = project_db.info.rootWorkspaceId;
+    log.info(
+      `project rename: "${norm_path}" -> title "${title}" renameFolder=${renameFolder}`,
+    );
     await project_db.renameTitle(title);
 
     let new_path = project_db.localPath;
