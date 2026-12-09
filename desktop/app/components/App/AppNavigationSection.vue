@@ -10,10 +10,6 @@
   >
     <div class="AppNavigationSection-options">
       <slot name="button"></slot>
-      <project-options-dropdown
-        v-if="activeTab?.name === 'project-gdd'"
-        class="AppNavigationSection-options-menu"
-      ></project-options-dropdown>
     </div>
     <component
       :is="activeTab.component"
@@ -27,7 +23,6 @@
 import type { PropType } from 'vue';
 import { defineComponent } from 'vue';
 import WidthResizer from '~ims-app-base/components/Common/WidthResizer.vue';
-import ProjectOptionsDropdown from './ProjectOptionsDropdown.vue';
 import { APP_NAVIGATION_SECTION_MIN_WIDTH, APP_NAVIGATION_SECTION_INITIAL_WIDTH } from '~ims-app-base/components/layoutConstants';
 import type { ProjectMenuItem } from '~ims-app-base/logic/configurations/base-app-configuration';
 import UiPreferenceManager from '~ims-app-base/logic/managers/UiPreferenceManager';
@@ -37,7 +32,6 @@ export default defineComponent({
   name: 'AppNavigationSection',
   components: {
     WidthResizer,
-    ProjectOptionsDropdown,
   },
   props: {
     activeTab: {
@@ -145,9 +139,6 @@ export default defineComponent({
   display: flex;
   gap: 5px;
   width: 100%;
-}
-.AppNavigationSection-options-menu {
-  flex-shrink: 0;
 }
 .AppNavigationSection-projectSelect {
   width: 100%;

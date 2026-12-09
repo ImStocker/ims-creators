@@ -55,6 +55,9 @@ import AuthManager from '~ims-app-base/logic/managers/AuthManager';
 import type { MenuListItem } from '~ims-app-base/logic/types/MenuList';
 import DesktopCreatorManager from '#logic/managers/DesktopCreatorManager';
 import ProjectManager from '~ims-app-base/logic/managers/ProjectManager';
+import ProjectContentManager from '~ims-app-base/logic/managers/ProjectContentManager';
+import { openProjectLink } from '~ims-app-base/logic/router/routes-helpers';
+import { MIN_WORKSPACE_RIGHTS_TO_ADD_CONTENT, MIN_WORKSPACE_RIGHTS_TO_READ } from '~ims-app-base/logic/types/Rights';
 import type DesktopAuthManager from '#logic/managers/DesktopAuthManager';
 
 
@@ -98,6 +101,93 @@ export default defineComponent({
     },
     async openProject(project_path: string){
       await this.$getAppManager().get(DesktopCreatorManager).openProjectWindow(project_path);
+    },
+    getAdditionalProjectMenuItems(): MenuListItem[] {
+      const project_info = this.projectInfo;
+      if (!project_info) return [];
+
+      const project_local_path = project_info.localPath;
+      return [
+        this.isDesktop && project_local_path
+          ? {
+              title: this.$t(
+                'mainMenu.' +
+                  (process.platform === 'darwin'
+                    ? 'openInFinder'
+                    : 'openInExplorer'),
+              ),
+              icon: 'ri-folder-open-line',
+              action: async () => {
+                await window.imshost.shell.showFolder(project_local_path);
+              },
+            }
+          : null,
+        ...this.getImportExportMenuItems(),
+      ].filter((x) => x) as MenuListItem[];
+    },
+    getImportExportMenuItems(): MenuListItem[] {
+      if (!this.gddWorkspace) return [];
+      const gdd_workspace = this.gddWorkspace;
+      return [
+        this.gddWorkspace.rights >= MIN_WORKSPACE_RIGHTS_TO_ADD_CONTENT &&
+        !this.isDesktop
+          ? {
+              title: this.$t('gddPage.import'),
+              action: () =>
+                this.$getAppManager()
+                  .get(ProjectContentManager)
+                  .importAsset(gdd_workspace),
+              icon: 'ri-download-2-line',
+            }
+          : null,
+        this.gddWorkspace.rights >= MIN_WORKSPACE_RIGHTS_TO_READ
+          ? {
+              title: this.$t('gddPage.export'),
+              icon: 'ri-upload-2-line',
+              children: [
+                {
+                  title: this.$t('gddPage.exportToMD'),
+                  action: () =>
+                    this.$getAppManager()
+                      .get(ProjectContentManager)
+                      .exportWorkspaceToDocument(gdd_workspace, 'md'),
+                },
+                {
+                  title: this.$t('gddPage.exportToPDF'),
+                  action: () =>
+                    this.$getAppManager()
+                      .get(ProjectContentManager)
+                      .exportWorkspaceToDocument(gdd_workspace, 'pdf'),
+                },
+                {
+                  title: this.$t('gddPage.exportToJSON'),
+                  action: () =>
+                    this.$getAppManager()
+                      .get(ProjectContentManager)
+                      .exportWorkspaceToJSON(gdd_workspace),
+                },
+                {
+                  title: this.$t('gddPage.exportWithCustomFormat'),
+                  action: () =>
+                    this.$getAppManager()
+                      .get(ProjectContentManager)
+                      .exportCollectionWithCustomFormat(gdd_workspace),
+                },
+                {
+                  type: 'separator',
+                },
+                {
+                  title: this.$t('autoExport.setupAutoExport'),
+                  action: () => {
+                    openProjectLink(this.$getAppManager(), this.projectInfo!, {
+                      name: 'project-autoexport',
+                    });
+                  },
+                },
+              ],
+            }
+          : null,
+      ].filter((x) => x) as MenuListItem[];
     }
   },
   computed: {
@@ -119,6 +209,11 @@ export default defineComponent({
     },
     projectInfo() {
       return this.$getAppManager().get(ProjectManager).getProjectInfo()
+    },
+    gddWorkspace() {
+      return this.$getAppManager()
+        .get(ProjectManager)
+        .getWorkspaceByName('gdd');
     },
     recentProjectList(){
       return this.$getAppManager().get(DesktopCreatorManager).getRecentProjectList();
@@ -148,36 +243,15 @@ export default defineComponent({
     projectMenu() {
       return [
         {
-          title: this.$t('desktop.mainMenu.settings'),
-          action: async () => await this.$getAppManager().get(DialogManager).show(DesktopSettingsDialog),
-        },
-        {
-          title: this.$t('desktop.mainMenu.about'),
-          action: async () => await this.$getAppManager().get(DialogManager).show(AboutProgramDialog),
-        },
-        {
-          title: this.$t('desktop.mainMenu.goToSite'),
-          action: () => window.location.replace(`https://imsc.space/${this.lang}`),
-        },
-        {
-          title: this.$t('desktop.mainMenu.help'),
-          action: () => window.location.replace(`https://imsc.space/help/${this.lang}/start/`),
-        },
-        {
-          title: this.$t('desktop.mainMenu.feedback'),
-          action: () => window.location.replace(`https://imsc.space/${this.lang}/feedback`),
-        },
-        {
-          type: 'separator',
-        },
-        {
           title: this.$t('desktop.mainMenu.newWindow'),
+          icon: 'ri-window-line',
           action: async () => {
             window.imshost.window.openNew({ localPath: null });
           },
         },
         {
           title: this.$t('desktop.mainMenu.openAnotherProject'),
+          icon: 'ri-folder-line',
           children: [
             ...this.recentProjectList.map((el: any) => {
               return {
@@ -199,12 +273,45 @@ export default defineComponent({
         {
           type: 'separator',
         },
+        {
+          title: this.$t('desktop.mainMenu.settings'),
+          icon: 'ri-settings-3-line',
+          action: async () => await this.$getAppManager().get(DialogManager).show(DesktopSettingsDialog),
+        },
+        ...this.getAdditionalProjectMenuItems(),
+        {
+          type: 'separator',
+        },
+        {
+          title: this.$t('desktop.mainMenu.about'),
+          icon: 'ri-information-line',
+          action: async () => await this.$getAppManager().get(DialogManager).show(AboutProgramDialog),
+        },
+        {
+          title: this.$t('desktop.mainMenu.goToSite'),
+          icon: 'ri-global-line',
+          action: () => window.location.replace(`https://imsc.space/${this.lang}`),
+        },
+        {
+          title: this.$t('desktop.mainMenu.help'),
+          icon: 'ri-question-line',
+          action: () => window.location.replace(`https://imsc.space/help/${this.lang}/start/`),
+        },
+        {
+          title: this.$t('desktop.mainMenu.feedback'),
+          icon: 'ri-feedback-line',
+          action: () => window.location.replace(`https://imsc.space/${this.lang}/feedback`),
+        },
+        {
+          type: 'separator',
+        },
         // {
         //   title: this.$t('desktop.mainMenu.changeUser'),
         //   action: async () => await this.logout(),
         // },
         {
           title: this.$t('mainMenu.lang'),
+          icon: 'ri-translate-2',
           children: [
             {
               title: 'EN',
@@ -222,6 +329,7 @@ export default defineComponent({
         },
         {
           title: this.$t('desktop.settings.fields.theme'),
+          icon: 'ri-palette-line',
           children: [
             {
               title: this.$t('desktop.settings.fields.lightTheme'),
@@ -238,6 +346,7 @@ export default defineComponent({
         },
         {
           title: this.$t('desktop.mainMenu.closeWindow'),
+          icon: 'ri-close-circle-line',
           danger: true,
           action: () => window.imshost.window.close(),
         },
