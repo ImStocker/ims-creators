@@ -1,4 +1,4 @@
-﻿Лицензия MIT 
+Лицензия MIT 
 
 Copyright (c) 2026 ООО Имстокер. <support@cr5.space>
 
